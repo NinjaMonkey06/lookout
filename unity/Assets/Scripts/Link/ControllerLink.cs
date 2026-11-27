@@ -107,6 +107,10 @@ public class ControllerLink : MonoBehaviour
 
     void OnEnable()
     {
+        // Keep running (and answering the controller) when another window has focus, e.g. the
+        // terminal running fake_controller.py. Without this the Editor pauses Update when unfocused.
+        Application.runInBackground = true;
+
         dropRandom = new System.Random();
         try
         {
