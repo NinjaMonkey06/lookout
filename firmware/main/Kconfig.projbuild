@@ -1,0 +1,15 @@
+menu "Lookout configuration"
+
+    config LOOKOUT_WIFI_SSID
+        string "Wi-Fi SSID (phone hotspot)"
+        default "lookout"
+        help
+            Name of the 2.4 GHz phone hotspot the controller joins.
+
+    config LOOKOUT_WIFI_PASS
+        string "Wi-Fi password"
+        default ""
+        help
+            WPA2 password of the hotspot. Stored only in sdkconfig, which is git-ignored.
+
+endmenu

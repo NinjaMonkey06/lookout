@@ -1,0 +1,56 @@
+# ---------- ESP-IDF ----------
+# Build output
+firmware/build/
+firmware/hwtest/build/
+firmware/managed_components/
+firmware/hwtest/managed_components/
+firmware/dependencies.lock
+firmware/hwtest/dependencies.lock
+
+# sdkconfig holds the Wi-Fi password from menuconfig, so it never goes in git.
+# Shared defaults live in sdkconfig.defaults instead.
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/hwtest/sdkconfig
+firmware/hwtest/sdkconfig.old
+
+# ---------- Unity (project lives in unity/) ----------
+unity/[Ll]ibrary/
+unity/[Tt]emp/
+unity/[Oo]bj/
+unity/[Bb]uild/
+unity/[Bb]uilds/
+unity/[Ll]ogs/
+unity/[Uu]ser[Ss]ettings/
+unity/[Mm]emoryCaptures/
+unity/[Rr]ecordings/
+unity/Assets/Plugins/Editor/JetBrains*
+unity/.vs/
+unity/.vscode/
+unity/.idea/
+unity/.gradle/
+unity/*.csproj
+unity/*.sln
+unity/*.slnx
+unity/*.suo
+unity/*.user
+unity/*.userprefs
+unity/*.pidb
+unity/*.booproj
+unity/*.svd
+unity/*.pdb
+unity/*.mdb
+unity/*.opendb
+unity/*.VC.db
+unity/*.apk
+unity/*.aab
+unity/*.unitypackage
+unity/crashlytics-build.properties
+unity/sysinfo.txt
+
+# ---------- Editors / OS ----------
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp

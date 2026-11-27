@@ -1,0 +1,8 @@
+# Shared build settings. Applied the first time `idf.py set-target esp32` creates sdkconfig.
+# Wi-Fi credentials are NOT here: set them with `idf.py menuconfig` (sdkconfig is git-ignored).
+
+# HUZZAH32 has 4 MB flash
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+
+# Wi-Fi + HTTP server + RFID can get close to 1 MB, so use the 1.5 MB single-app partition table
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
