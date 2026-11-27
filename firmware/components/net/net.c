@@ -140,9 +140,14 @@ static void handle_game_packet(const uint8_t *buf, int len, uint32_t from_ip, in
         just_connected = true;
     }
 
-    /* Round-trip time: Unity echoes back the newest t_ms it got from us. */
+    /* Round-trip time: Unity echoes back the newest t_ms it got from us. Application-level:
+     * it includes up to 50 ms where Unity holds the echo until its next 20 Hz send, so we keep
+     * the minimum too, which approximates the pure network round trip (section 5). */
     uint32_t sample = (uint32_t)(now_us / 1000) - pkt.echo_t_ms;
     if (sample < RTT_MAX_VALID_MS) {
+        if (s_stats.rtt_min_ms == 0 || sample < s_stats.rtt_min_ms) {
+            s_stats.rtt_min_ms = sample;
+        }
         if (s_stats.rtt_ms == 0) {
             s_stats.rtt_ms = sample;
         } else {
@@ -167,7 +172,7 @@ static void check_heartbeat(int64_t now_us)
     lock();
     if (s_connected && now_us - s_last_rx_us > HEARTBEAT_TIMEOUT_US) {
         s_connected = false;
-        s_have_seq = false;     /* Unity may restart with seq 0; take the next one as a new baseline */
+        s_have_seq = false;     /* section 5: reset last_seq; Unity may restart with seq 0 */
         s_peer_ip = 0;
         lost_link = true;
     }

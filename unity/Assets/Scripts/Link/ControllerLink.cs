@@ -85,6 +85,7 @@ public class ControllerLink : MonoBehaviour
     volatile bool running;
 
     byte[] newestPacket;          // newest valid packet not yet read by Update
+    bool newestAfterGap;          // a 500 ms gap happened before it: Update must re-baseline
     IPEndPoint controllerEndPoint; // where to send: sender's IP, port 4211
     double lastValidReceiveTime = -1;
     bool haveSequence;            // false until the first packet after (re)connect
@@ -209,6 +210,13 @@ public class ControllerLink : MonoBehaviour
 
         lock (gate)
         {
+            // Section 5: after any heartbeat timeout (500 ms with no valid packet), this packet is
+            // the new baseline. Checked here, on the receive thread, so it works even if Update
+            // did not run during the gap. Otherwise a rebooted ESP32 (seq back at 0) is dropped.
+            double now = clock.Elapsed.TotalSeconds;
+            bool afterGap = lastValidReceiveTime < 0 || now - lastValidReceiveTime > HeartbeatTimeoutSeconds;
+            if (afterGap) haveSequence = false;
+
             if (haveSequence)
             {
                 // (int)(seq - last) > 0 means "newer", even across the 2^32 wrap-around.
@@ -224,8 +232,9 @@ public class ControllerLink : MonoBehaviour
             lastSequence = seq;
 
             newestPacket = data;
+            newestAfterGap |= afterGap;   // |= : keep the flag even if a newer packet replaces this one
             controllerEndPoint = new IPEndPoint(from.Address, ControllerPort);
-            lastValidReceiveTime = clock.Elapsed.TotalSeconds;
+            lastValidReceiveTime = now;
             receivedCount++;
         }
     }
@@ -237,11 +246,14 @@ public class ControllerLink : MonoBehaviour
     void UpdateFromNetwork()
     {
         byte[] packet;
+        bool afterGap;
         double secondsSinceLastPacket;
         lock (gate)
         {
             packet = newestPacket;
             newestPacket = null;
+            afterGap = newestAfterGap;
+            newestAfterGap = false;
             secondsSinceLastPacket = lastValidReceiveTime < 0
                 ? double.MaxValue
                 : clock.Elapsed.TotalSeconds - lastValidReceiveTime;
@@ -249,7 +261,7 @@ public class ControllerLink : MonoBehaviour
 
         if (packet != null)
         {
-            ApplyControllerPacket(packet);
+            ApplyControllerPacket(packet, afterGap);
         }
         else if (Connected && secondsSinceLastPacket > HeartbeatTimeoutSeconds)
         {
@@ -260,7 +272,7 @@ public class ControllerLink : MonoBehaviour
         }
     }
 
-    void ApplyControllerPacket(byte[] p)
+    void ApplyControllerPacket(byte[] p, bool afterGap)
     {
         // Byte layout from section 5 (offsets in comments).
         uint tMs        = BitConverter.ToUInt32(p, 8);    // 8  t_ms
@@ -278,9 +290,10 @@ public class ControllerLink : MonoBehaviour
         Radio01 = Mathf.Clamp01(radio / 1000f);
         lastCard = ToCardType(cardType);
 
-        if (!Connected)
+        if (!Connected || afterGap)
         {
-            // First packet after (re)connect: take the counters as the baseline, fire no events.
+            // First packet after (re)connect or any 500 ms gap: take the counters as the
+            // baseline, fire no events (a rebooted controller restarts its counters at 0).
             lastPauseCount = pauseCount;
             lastCardCount = cardCount;
             SetConnected(true);

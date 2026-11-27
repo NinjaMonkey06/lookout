@@ -33,6 +33,7 @@
 static const char *TAG = "link";
 
 #define SEND_PERIOD_US  (20 * 1000)    /* 20 ms = 50 Hz (section 4) */
+#define HEARTBEAT_US    (500 * 1000)   /* same 500 ms timeout as net (section 4) */
 
 static TaskHandle_t       s_send_task;
 static esp_timer_handle_t s_send_timer;
@@ -43,6 +44,7 @@ static SemaphoreHandle_t s_lock;
 static bool    s_outputs_connected;   /* what we last told outputs: false = disconnected mode */
 static bool    s_have_cue_baseline;   /* false until the first packet after (re)connect */
 static uint8_t s_last_cue_count;
+static int64_t s_last_packet_us;      /* when link_on_packet last ran */
 
 /* =====================================================================
  * Sending
@@ -115,13 +117,22 @@ void link_on_packet(const uint8_t *data, size_t len)
 
     bool running = (g.game_state == LK_STATE_RUNNING);
 
+    int64_t now = esp_timer_get_time();
     xSemaphoreTake(s_lock, portMAX_DELAY);
+
+    /* Section 5: after every heartbeat timeout, the first packet is the new cue baseline.
+     * We check the 500 ms gap here ourselves, so the reset happens even if the send task
+     * has not yet noticed the disconnect (it only looks every 20 ms). */
+    if (now - s_last_packet_us > HEARTBEAT_US) {
+        s_have_cue_baseline = false;
+    }
+    s_last_packet_us = now;
 
     if (!s_outputs_connected) {
         /* Section 4: on reconnect, leave disconnected mode, then apply this packet. */
         outputs_set_disconnected(false);
         s_outputs_connected = true;
-        s_have_cue_baseline = false;    /* section 5: first counter after (re)connect is the baseline */
+        s_have_cue_baseline = false;
     }
 
     /* Section 2: while paused, ended or in the menu, buzzers silent, LEDs off, needle holds.
