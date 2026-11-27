@@ -351,6 +351,7 @@ GameObject:
   - component: {fileID: 1067203137}
   - component: {fileID: 1067203136}
   - component: {fileID: 1067203135}
+  - component: {fileID: 1067203139}
   m_Layer: 0
   m_Name: GameSystems
   m_TagString: Untagged
@@ -429,7 +430,23 @@ MonoBehaviour:
   wind: {fileID: 1067203137}
   fire: {fileID: 1067203136}
   radio: {fileID: 1067203135}
+  dispatch: {fileID: 0}
   speed: 10
+--- !u!114 &1067203139
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1067203133}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e451289fb090e334f9af16e2cc8e1ac1, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Dispatch
+  config: {fileID: 11400000, guid: 83974758501ab924a861070dee2e0c58, type: 2}
+  fire: {fileID: 1067203136}
+  radio: {fileID: 1067203135}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
