@@ -60,7 +60,7 @@ static const int LED_PINS[NUM_LEDS] = { 25, 26, 33, 16, 17 };
 #define SERVO_TEST_MS    4000
 
 /* ---------- RADIO buzzer (section 8) ---------- */
-#define RADIO_TONE_HZ    880
+#define RADIO_TONE_HZ    880        /* only the LEDC timer's starting frequency now */
 #define RADIO_MAX_DUTY   (BUZ_DUTY_50 * 35 / 100)   /* about 17% duty: loudest the static gets. Tune by ear. */
 #define CRACKLE_MIN_HZ   300
 #define CRACKLE_MAX_HZ   3000
@@ -115,8 +115,7 @@ static int wind_to_us(int wind, servo_cal_t c)
  * Buzzer helper (one per LEDC timer + channel)
  * ===================================================================== */
 
-typedef struct 
-{
+typedef struct {
     ledc_timer_t   timer;
     ledc_channel_t channel;
     uint32_t       freq;     /* current timer frequency */
@@ -125,9 +124,10 @@ typedef struct
 } buzzer_t;
 
 static buzzer_t s_radio = { .timer = RADIO_TIMER, .channel = RADIO_CHANNEL };
-static buzzer_t s_fx    = { .timer = FX_TIMER,    .channel
+static buzzer_t s_fx    = { .timer = FX_TIMER,    .channel = FX_CHANNEL };
 
-/* freq 0 = silent. Only touches the hardware when something changed. */
+/* freq 0 or duty 0 = silent. duty sets the volume (BUZ_DUTY_50 = loudest).
+ * Only touches the hardware when something changed. */
 static void buz_set(buzzer_t *b, uint32_t freq, uint32_t duty)
 {
     if (freq == 0 || duty == 0) {
@@ -153,9 +153,10 @@ static void buz_set(buzzer_t *b, uint32_t freq, uint32_t duty)
 
 /* =====================================================================
  * RADIO static engine (section 8). Runs every 5 ms.
- *   level 0       clean steady tone (about 880 Hz) = tuned in
- *   level 1..99   steady tone, interrupted by crackle bursts; the higher the level, the more bursts
- *   level 100     pure crackle: random 5..20 ms bursts at random 300..3000 Hz with random gaps
+ *   level 0       silent = tuned in
+ *   level 1..100  crackle: random 5..20 ms bursts at random 300..3000 Hz, with a silent gap after
+ *                 each. Both the volume (PWM duty) and how often bursts start grow with the level,
+ *                 so it is faint and sparse near a channel and loudest midway between two channels.
  * ===================================================================== */
 
 static bool s_in_burst;
@@ -209,62 +210,11 @@ static void radio_tick(bool sound_on, uint8_t level)
     }
 }
 
-/*static void radio_tick(bool sound_on, uint8_t level)
-{
-    if (!sound_on) {
-        radio_reset();
-        buz_set(&s_radio, 0);
-        return;
-    }
-    if (level == 0) {
-        radio_reset();
-        buz_set(&s_radio, RADIO_TONE_HZ);
-        return;
-    }
-
-    // A burst in progress keeps its frequency until it ends. 
-    if (s_in_burst) {
-        if (s_burst_left > 0) s_burst_left--;
-        if (s_burst_left > 0) return;
-        s_in_burst = false;
-        // Pure crackle has silent gaps between bursts; the blend has the steady tone instead. 
-        s_gap_left = (level >= 100) ? (int)(1 + esp_random() % BURST_MAX_TICKS) : 0;
-    }
-
-    if (s_gap_left > 0) {
-        s_gap_left--;
-        buz_set(&s_radio, 0);
-        return;
-    }
-
-    bool start_burst;
-    if (level >= 100) {
-        start_burst = true;
-    } else {
-        // Fraction of time in a burst should be about level/100. With an average burst of 2.5 ticks,
-        // the chance to start one on any tick between bursts is f / ((1 - f) * 2.5). 
-        float f = level / 100.0f;
-        float q = f / ((1.0f - f) * 2.5f);
-        if (q > 1.0f) q = 1.0f;
-        float r = (float)(esp_random() & 0xFFFF) / 65536.0f;
-        start_burst = (r < q);
-    }
-
-    if (start_burst) {
-        s_in_burst = true;
-        s_burst_left = (int)(1 + esp_random() % BURST_MAX_TICKS);
-        uint32_t freq = CRACKLE_MIN_HZ + esp_random() % (CRACKLE_MAX_HZ - CRACKLE_MIN_HZ + 1);
-        buz_set(&s_radio, freq);
-    } else {
-        buz_set(&s_radio, RADIO_TONE_HZ);
-    }
-}*/
-
 /* =====================================================================
  * FX cues and alarm (section 8). Runs every 5 ms.
  * A pattern is a list of { frequency, duration } steps; frequency 0 is a rest.
  * A new cue interrupts the alarm, and the alarm starts again after the cue ends.
- * ===================================================================== 
+ * ===================================================================== */
 
 typedef struct { uint16_t freq; uint16_t ms; } fx_step_t;
 
