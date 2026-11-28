@@ -61,6 +61,7 @@ static const int LED_PINS[NUM_LEDS] = { 25, 26, 33, 16, 17 };
 
 /* ---------- RADIO buzzer (section 8) ---------- */
 #define RADIO_TONE_HZ    880
+#define RADIO_MAX_DUTY   (BUZ_DUTY_50 * 35 / 100)   /* about 17% duty: loudest the static gets. Tune by ear. */
 #define CRACKLE_MIN_HZ   300
 #define CRACKLE_MAX_HZ   3000
 #define BURST_MAX_TICKS  4          /* bursts are 5..20 ms = 1..4 ticks of 5 ms */
@@ -114,20 +115,22 @@ static int wind_to_us(int wind, servo_cal_t c)
  * Buzzer helper (one per LEDC timer + channel)
  * ===================================================================== */
 
-typedef struct {
+typedef struct 
+{
     ledc_timer_t   timer;
     ledc_channel_t channel;
     uint32_t       freq;     /* current timer frequency */
+    uint32_t       duty;     /* current duty = volume (0 .. BUZ_DUTY_50) */
     bool           on;
 } buzzer_t;
 
-static buzzer_t s_radio = { RADIO_TIMER, RADIO_CHANNEL, 0, false };
-static buzzer_t s_fx    = { FX_TIMER,    FX_CHANNEL,    0, false };
+static buzzer_t s_radio = { .timer = RADIO_TIMER, .channel = RADIO_CHANNEL };
+static buzzer_t s_fx    = { .timer = FX_TIMER,    .channel
 
 /* freq 0 = silent. Only touches the hardware when something changed. */
-static void buz_set(buzzer_t *b, uint32_t freq)
+static void buz_set(buzzer_t *b, uint32_t freq, uint32_t duty)
 {
-    if (freq == 0) {
+    if (freq == 0 || duty == 0) {
         if (b->on) {
             ledc_set_duty(LEDC_MODE, b->channel, 0);
             ledc_update_duty(LEDC_MODE, b->channel);
@@ -140,9 +143,10 @@ static void buz_set(buzzer_t *b, uint32_t freq)
         ledc_set_freq(LEDC_MODE, b->timer, freq);
         b->freq = freq;
     }
-    if (changed || !b->on) {
-        ledc_set_duty(LEDC_MODE, b->channel, BUZ_DUTY_50);
+    if (changed || !b->on || duty != b->duty) {
+        ledc_set_duty(LEDC_MODE, b->channel, duty);
         ledc_update_duty(LEDC_MODE, b->channel);
+        b->duty = duty;
         b->on = true;
     }
 }
@@ -167,6 +171,46 @@ static void radio_reset(void)
 
 static void radio_tick(bool sound_on, uint8_t level)
 {
+    if (!sound_on || level == 0) {           /* level 0 = tuned in = silence */
+        radio_reset();
+        buz_set(&s_radio, 0, 0);
+        return;
+    }
+
+    /* Volume follows the level, up to RADIO_MAX_DUTY at level 100. */
+    uint32_t duty = RADIO_MAX_DUTY * level / 100;
+    if (duty == 0) duty = 1;
+
+    /* A burst in progress keeps its frequency until it ends. */
+    if (s_in_burst) {
+        if (s_burst_left > 0) s_burst_left--;
+        if (s_burst_left > 0) return;
+        s_in_burst = false;
+        s_gap_left = (int)(1 + esp_random() % BURST_MAX_TICKS);   /* silent gap after every burst */
+    }
+
+    if (s_gap_left > 0) {
+        s_gap_left--;
+        buz_set(&s_radio, 0, 0);
+        return;
+    }
+
+    /* Between bursts: start a new one with a chance that grows with the level
+     * (20% per tick at level 1, 100% at level 100). Sparse near a channel, dense midway. */
+    float q = 0.2f + 0.8f * (level / 100.0f);
+    float r = (float)(esp_random() & 0xFFFF) / 65536.0f;
+    if (r < q) {
+        s_in_burst = true;
+        s_burst_left = (int)(1 + esp_random() % BURST_MAX_TICKS);
+        uint32_t freq = CRACKLE_MIN_HZ + esp_random() % (CRACKLE_MAX_HZ - CRACKLE_MIN_HZ + 1);
+        buz_set(&s_radio, freq, duty);
+    } else {
+        buz_set(&s_radio, 0, 0);
+    }
+}
+
+/*static void radio_tick(bool sound_on, uint8_t level)
+{
     if (!sound_on) {
         radio_reset();
         buz_set(&s_radio, 0);
@@ -178,12 +222,12 @@ static void radio_tick(bool sound_on, uint8_t level)
         return;
     }
 
-    /* A burst in progress keeps its frequency until it ends. */
+    // A burst in progress keeps its frequency until it ends. 
     if (s_in_burst) {
         if (s_burst_left > 0) s_burst_left--;
         if (s_burst_left > 0) return;
         s_in_burst = false;
-        /* Pure crackle has silent gaps between bursts; the blend has the steady tone instead. */
+        // Pure crackle has silent gaps between bursts; the blend has the steady tone instead. 
         s_gap_left = (level >= 100) ? (int)(1 + esp_random() % BURST_MAX_TICKS) : 0;
     }
 
@@ -197,8 +241,8 @@ static void radio_tick(bool sound_on, uint8_t level)
     if (level >= 100) {
         start_burst = true;
     } else {
-        /* Fraction of time in a burst should be about level/100. With an average burst of 2.5 ticks,
-         * the chance to start one on any tick between bursts is f / ((1 - f) * 2.5). */
+        // Fraction of time in a burst should be about level/100. With an average burst of 2.5 ticks,
+        // the chance to start one on any tick between bursts is f / ((1 - f) * 2.5). 
         float f = level / 100.0f;
         float q = f / ((1.0f - f) * 2.5f);
         if (q > 1.0f) q = 1.0f;
@@ -214,13 +258,13 @@ static void radio_tick(bool sound_on, uint8_t level)
     } else {
         buz_set(&s_radio, RADIO_TONE_HZ);
     }
-}
+}*/
 
 /* =====================================================================
  * FX cues and alarm (section 8). Runs every 5 ms.
  * A pattern is a list of { frequency, duration } steps; frequency 0 is a rest.
  * A new cue interrupts the alarm, and the alarm starts again after the cue ends.
- * ===================================================================== */
+ * ===================================================================== 
 
 typedef struct { uint16_t freq; uint16_t ms; } fx_step_t;
 
@@ -284,25 +328,25 @@ static void fx_tick(bool sound_on, bool alarm_on, uint8_t new_cue)
     if (!sound_on) {
         s_cue.pat = NULL;
         s_alarm_player.pat = NULL;
-        buz_set(&s_fx, 0);
+        buz_set(&s_fx, 0, 0);
         return;
     }
 
     if (new_cue != 0) fx_start_cue(new_cue);
 
     if (s_cue.pat != NULL) {
-        buz_set(&s_fx, s_cue.pat[s_cue.idx].freq);
+        buz_set(&s_fx, s_cue.pat[s_cue.idx].freq, BUZ_DUTY_50);
         if (player_step(&s_cue)) s_cue.pat = NULL;
         return;
     }
 
     if (alarm_on) {
         if (s_alarm_player.pat == NULL) player_start(&s_alarm_player, PAT_ALARM, COUNT(PAT_ALARM));
-        buz_set(&s_fx, s_alarm_player.pat[s_alarm_player.idx].freq);
+        buz_set(&s_fx, s_alarm_player.pat[s_alarm_player.idx].freq, BUZ_DUTY_50);
         if (player_step(&s_alarm_player)) s_alarm_player.pat = NULL;   /* starts again next tick */
     } else {
         s_alarm_player.pat = NULL;
-        buz_set(&s_fx, 0);
+        buz_set(&s_fx, 0, 0);
     }
 }
 

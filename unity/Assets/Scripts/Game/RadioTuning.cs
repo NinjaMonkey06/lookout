@@ -58,7 +58,12 @@ public class RadioTuning : MonoBehaviour
         float centre = (nearest + 0.5f) * channelWidth;
         float distance = Mathf.Abs(units - centre);
 
-        Static01 = Mathf.Min(1f, distance / config.staticFalloff);
+        // Silent anywhere inside the tuned window; from its edge, static rises to 1 at staticFalloff
+        // (50 = midway between two channels).
+        float ramp = config.staticFalloff - config.tunedWindow;
+        Static01 = ramp <= 0f ? (distance <= config.tunedWindow ? 0f : 1f)
+                              : Mathf.Clamp01((distance - config.tunedWindow) / ramp);
+        
         TunedSector = distance <= config.tunedWindow ? nearest : -1;
         CurrentFrequency = config.frequencyMin + radio01 * (config.frequencyMax - config.frequencyMin);
     }

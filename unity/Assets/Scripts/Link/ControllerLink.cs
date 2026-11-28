@@ -71,6 +71,7 @@ public class ControllerLink : MonoBehaviour
 
     [Tooltip("Fallback mode: drive inputs from keyboard instead of the controller.")]
     public bool UseKeyboard;
+    const int InputDeadband = 20;
 
     [Header("Debug")]
     public bool ShowDebugPanel = true;
@@ -285,9 +286,9 @@ public class ControllerLink : MonoBehaviour
         lastStatus      = p[21];                          // 21 bit0 RFID ok, bit1 inputs ok
 
         lastControllerTimeMs = tMs;
-        Pan01   = Mathf.Clamp01(pan / 1000f);
-        Zoom01  = Mathf.Clamp01(zoom / 1000f);
-        Radio01 = Mathf.Clamp01(radio / 1000f);
+        Pan01 = Deadband(Pan01, pan);
+        Zoom01 = Deadband(Zoom01, zoom);
+        Radio01 = Deadband(Radio01, radio);
         lastCard = ToCardType(cardType);
 
         if (!Connected || afterGap)
@@ -312,6 +313,15 @@ public class ControllerLink : MonoBehaviour
             lastCardCount = cardCount;
             OnCardTapped?.Invoke(lastCard);   // Dispatch ignores CardType.Unknown
         }
+    }
+
+    // Pot noise filter: ignore changes smaller than InputDeadband (in 0..1000 units), so a knob
+    // that is not being touched holds still. The ends (0 and 1000) are always reached exactly.
+    static float Deadband(float current01, ushort raw)
+    {
+        float next = Mathf.Clamp01(raw / 1000f);
+        if (next <= 0f || next >= 1f) return next;
+        return Mathf.Abs(next - current01) * 1000f >= InputDeadband ? next : current01;
     }
 
     static CardType ToCardType(byte b)

@@ -1135,7 +1135,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a6cdb9a98dceb7a40810698178a889b5, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ControllerLink
-  UseKeyboard: 1
+  UseKeyboard: 0
   ShowDebugPanel: 0
   DebugDropPercent: 0
 --- !u!4 &1110790800
@@ -2106,7 +2106,7 @@ Terrain:
   m_GameObject: {fileID: 2106797385}
   m_Enabled: 1
   serializedVersion: 6
-  m_TerrainData: {fileID: 0}
+  m_TerrainData: {fileID: 15600000, guid: ec51d63d210102b49a87b3b84ebbaaed, type: 2}
   m_TreeDistance: 400
   m_TreeBillboardDistance: 2000
   m_TreeCrossFadeLength: 5
