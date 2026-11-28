@@ -4,7 +4,7 @@
 # Unity YAML assets: let git merge them as text
 *.unity     text eol=lf
 *.prefab    text eol=lf
-*.asset     text eol=lf
+*.asset     -text
 *.meta      text eol=lf
 *.mat       text eol=lf
 *.anim      text eol=lf
