@@ -10,23 +10,17 @@ using UnityEngine;
 
 public class FireInstance : MonoBehaviour
 {
-    [SerializeField] private ParticleSystem smoke;
     [SerializeField] private Light glow;            // optional
     [SerializeField] private AudioSource crackle;   // optional
 
-    [Tooltip("Visual size for strength 1..5. Coarse on purpose: 1–2 small, 3–4 medium, 5 big.")]
-    [SerializeField] private float[] sizeForStrength = { 0.6f, 0.6f, 1.0f, 1.0f, 1.6f };
+    [Tooltip("Uniform scale of this GameObject for strength 1..5 (1–2 small, 3–4 medium, 5 big).")]
+    [SerializeField] private float[] sizeForStrength = { 3f, 3f, 7f, 7f, 12f };
 
     // Values set up in the prefab, so SetStrength scales from them instead of compounding.
-    private float baseSize, baseRate, baseLight, baseVolume;
+    private float baseLight, baseVolume;   // light and sound are set up for a medium fire
 
     private void Awake()
     {
-        if (smoke != null)
-        {
-            baseSize = smoke.main.startSizeMultiplier;
-            baseRate = smoke.emission.rateOverTimeMultiplier;
-        }
         if (glow != null) baseLight = glow.intensity;
         if (crackle != null) baseVolume = crackle.volume;
     }
@@ -34,16 +28,12 @@ public class FireInstance : MonoBehaviour
     public void SetStrength(int strength)
     {
         int i = Mathf.Clamp(strength, 1, sizeForStrength.Length) - 1;
-        float k = sizeForStrength[i];
+        float size = sizeForStrength[i];
 
-        if (smoke != null)
-        {
-            var main = smoke.main;              // these are structs that write through to the particle system
-            main.startSizeMultiplier = baseSize * k;
-            var emission = smoke.emission;
-            emission.rateOverTimeMultiplier = baseRate * k;
-        }
-        if (glow != null) glow.intensity = baseLight * k;
-        if (crackle != null) crackle.volume = Mathf.Clamp01(baseVolume * k);
+        transform.localScale = Vector3.one * size;          // scales the whole fire: particles, light, all of it
+
+        float relative = size / sizeForStrength[2];          // 1.0 for a medium fire
+        if (glow != null) glow.intensity = baseLight * relative;
+        if (crackle != null) crackle.volume = Mathf.Clamp01(baseVolume * relative);
     }
 }

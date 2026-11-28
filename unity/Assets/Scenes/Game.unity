@@ -1135,7 +1135,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a6cdb9a98dceb7a40810698178a889b5, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ControllerLink
-  UseKeyboard: 0
+  UseKeyboard: 1
   ShowDebugPanel: 0
   DebugDropPercent: 0
 --- !u!4 &1110790800
