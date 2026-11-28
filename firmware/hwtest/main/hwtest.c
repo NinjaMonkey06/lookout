@@ -216,7 +216,7 @@ void app_main(void)
     setup_rc522();
 
     uint32_t tick = 0;              /* one tick = 50 ms */
-    int servo_us = 1000;
+    int servo_us = 1500;
     int servo_step = 25;            /* 25 us per tick: full sweep in 2 s */
     ledc_channel_t beeping = BUZ_CH_RADIO;
 
@@ -238,7 +238,7 @@ void app_main(void)
 
         /* Servo sweep between 1000 and 2000 us */
         servo_us += servo_step;
-        if (servo_us >= 2000 || servo_us <= 1000) {
+        if (servo_us >= 2500 || servo_us <= 500) {
             servo_step = -servo_step;
         }
         servo_write_us(servo_us);

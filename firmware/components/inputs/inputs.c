@@ -1,46 +1,280 @@
 /*
- * inputs.c — STUB written by Ahmad so net/link can be tested before the real driver exists.
- * Saad replaces this whole file with the real ADC + pause-button driver (design doc, section 10).
+ * inputs.c - Saad. The three pots and the PAUSE button (design doc, sections 3, 6 and 10).
  *
- * Fake behaviour:
- *   pan   sweeps 0 -> 1000 -> 0 every 20 s (so the camera visibly moves in Unity)
- *   zoom  fixed at 0
- *   radio fixed at 550 (sector 5's channel centre, i.e. tuned in)
- *   pause never pressed
+ * Pots (ADC1 one-shot, 12-bit, 0..3.3 V):
+ *   PAN   GPIO34 = ADC1 channel 6
+ *   ZOOM  GPIO36 = ADC1 channel 0
+ *   RADIO GPIO39 = ADC1 channel 3
+ *   A 10 ms esp_timer wakes the sampling task (the timer callback only notifies, no work in it).
+ *   The task reads all three pots and keeps the average of the last 8 samples per pot.
+ *   Getters turn that raw average into 0..1000 using the calibration from config, on every call,
+ *   so a new calibration from the web page takes effect immediately.
  *
- * Every value is computed from the current time, so there is no shared state
- * and every getter is safe to call from any task.
+ * PAUSE button (GPIO4, internal pull-up, button to GND):
+ *   A GPIO interrupt records presses in a counter (+1 per debounced press, wraps at 255).
+ *   Debounce is timestamp based: an edge only counts as a press if it is a FALLING edge and
+ *   at least 30 ms have passed since the previous edge of any kind. Looking at every edge (not just
+ *   falling ones) also ignores the bounce when the button is RELEASED, which would otherwise be
+ *   counted as a second press after a long hold. The ISR does nothing else: no printing, no blocking.
+ *
+ * Shared data: the averaged pot values are task data (mutex); the press counter is ISR data (spinlock).
  */
 #include "inputs.h"
+#include "config.h"
+
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "freertos/semphr.h"
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "esp_idf_version.h"
+#include "driver/gpio.h"
+#include "esp_adc/adc_oneshot.h"
 
-static const char *TAG = "inputs(stub)";
+static const char *TAG = "inputs";
+
+/* ---------- Pins and constants (section 3) ---------- */
+#define PIN_PAUSE        4
+#define NUM_POTS         3
+#define AVG_SAMPLES      8
+#define SAMPLE_PERIOD_US (10 * 1000)        /* 10 ms (section 6) */
+#define DEBOUNCE_US      (30 * 1000)        /* 30 ms (section 10) */
+#define ADC_MAX          4095
+#define OUT_MAX          1000
+
+/* Index order everywhere: 0 pan, 1 zoom, 2 radio (same as config_get_pot_cal). */
+static const adc_channel_t POT_CHANNEL[NUM_POTS] = { ADC_CHANNEL_6, ADC_CHANNEL_0, ADC_CHANNEL_3 };
+
+/* ADC_ATTEN_DB_12 replaced ADC_ATTEN_DB_11 (same 0..3.3 V range) in ESP-IDF 5.2. */
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 2, 0)
+#define POT_ATTEN ADC_ATTEN_DB_12
+#else
+#define POT_ATTEN ADC_ATTEN_DB_11
+#endif
+
+/* ---------- Sampling task data ---------- */
+static adc_oneshot_unit_handle_t s_adc;
+static esp_timer_handle_t        s_timer;
+static TaskHandle_t              s_task;
+
+/* Only touched by sample_once(), which runs in inputs_init (before the task exists) and then
+ * only in the sampling task, so it needs no lock. */
+static uint16_t s_ring[NUM_POTS][AVG_SAMPLES];
+static int      s_ring_idx;
+static bool     s_primed[NUM_POTS];
+
+/* Shared with the getters (any task): guarded by s_lock. */
+static SemaphoreHandle_t s_lock;
+static uint16_t s_avg[NUM_POTS];            /* raw 12-bit averages */
+static bool     s_ok;                       /* last sampling cycle read every pot without error */
+static bool     s_started;                  /* inputs_init finished successfully */
+
+/* ---------- Button data (ISR) ---------- */
+static portMUX_TYPE  s_btn_mux = portMUX_INITIALIZER_UNLOCKED;
+static volatile uint8_t s_pause_count;      /* guarded by s_btn_mux */
+static volatile int64_t s_last_edge_us;     /* written only by the ISR */
+
+/* =====================================================================
+ * Sampling
+ * ===================================================================== */
+
+/* Reads all pots once, updates the averages. Returns true if every read worked. */
+static bool sample_once(void)
+{
+    bool all_ok = true;
+
+    for (int i = 0; i < NUM_POTS; i++) {
+        int v = 0;
+        if (adc_oneshot_read(s_adc, POT_CHANNEL[i], &v) != ESP_OK) {
+            all_ok = false;
+            continue;
+        }
+        if (v < 0) v = 0;
+        if (v > ADC_MAX) v = ADC_MAX;
+
+        if (!s_primed[i]) {
+            /* First good reading: fill the whole window, so the average starts at the real value
+             * instead of ramping up from 0. */
+            for (int k = 0; k < AVG_SAMPLES; k++) s_ring[i][k] = (uint16_t)v;
+            s_primed[i] = true;
+        } else {
+            s_ring[i][s_ring_idx] = (uint16_t)v;
+        }
+    }
+    s_ring_idx = (s_ring_idx + 1) % AVG_SAMPLES;
+
+    uint16_t avg[NUM_POTS];
+    for (int i = 0; i < NUM_POTS; i++) {
+        uint32_t sum = 0;
+        for (int k = 0; k < AVG_SAMPLES; k++) sum += s_ring[i][k];
+        avg[i] = (uint16_t)(sum / AVG_SAMPLES);
+    }
+
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    for (int i = 0; i < NUM_POTS; i++) s_avg[i] = avg[i];
+    s_ok = all_ok;
+    xSemaphoreGive(s_lock);
+    return all_ok;
+}
+
+/* esp_timer callback: only wake the sampling task. */
+static void timer_cb(void *arg)
+{
+    xTaskNotifyGive(s_task);
+}
+
+static void sample_task(void *arg)
+{
+    bool last_ok = true;                    /* log only when reading starts or stops failing */
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        bool ok = sample_once();
+        if (!ok && last_ok) {
+            ESP_LOGE(TAG, "ADC read failed (inputs_ok is now false)");
+        } else if (ok && !last_ok) {
+            ESP_LOGI(TAG, "ADC reading again");
+        }
+        last_ok = ok;
+    }
+}
+
+/* =====================================================================
+ * Pause button (ISR)
+ * ===================================================================== */
+
+static void IRAM_ATTR button_isr(void *arg)
+{
+    int64_t now = esp_timer_get_time();
+    bool pressed = (gpio_get_level(PIN_PAUSE) == 0);          /* low = button down */
+    bool quiet = (now - s_last_edge_us) >= DEBOUNCE_US;        /* nothing happened for 30 ms before */
+    s_last_edge_us = now;
+
+    if (pressed && quiet) {
+        portENTER_CRITICAL_ISR(&s_btn_mux);
+        s_pause_count++;                                       /* uint8_t: wraps at 255 on its own */
+        portEXIT_CRITICAL_ISR(&s_btn_mux);
+    }
+}
+
+/* =====================================================================
+ * Public API
+ * ===================================================================== */
 
 esp_err_t inputs_init(void)
 {
-    ESP_LOGW(TAG, "using STUB inputs: pan sweeps, zoom 0, radio 550, no pause presses");
+    s_lock = xSemaphoreCreateMutex();
+    if (s_lock == NULL) return ESP_ERR_NO_MEM;
+
+    /* ---- ADC1 one-shot ---- */
+    adc_oneshot_unit_init_cfg_t unit_cfg = { .unit_id = ADC_UNIT_1 };
+    esp_err_t err = adc_oneshot_new_unit(&unit_cfg, &s_adc);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "adc_oneshot_new_unit failed: %s", esp_err_to_name(err));
+        return err;
+    }
+    adc_oneshot_chan_cfg_t ch_cfg = { .atten = POT_ATTEN, .bitwidth = ADC_BITWIDTH_12 };
+    for (int i = 0; i < NUM_POTS; i++) {
+        err = adc_oneshot_config_channel(s_adc, POT_CHANNEL[i], &ch_cfg);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "adc channel %d config failed: %s", i, esp_err_to_name(err));
+            return err;
+        }
+    }
+    sample_once();                          /* values are valid from the first getter call */
+
+    /* ---- Pause button: pull-up, interrupt on every edge (see the header comment) ---- */
+    gpio_config_t btn = {
+        .pin_bit_mask = 1ULL << PIN_PAUSE,
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_ENABLE,
+        .intr_type = GPIO_INTR_ANYEDGE,
+    };
+    err = gpio_config(&btn);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "gpio_config(pause) failed: %s", esp_err_to_name(err));
+        return err;
+    }
+    err = gpio_install_isr_service(0);
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {   /* INVALID_STATE = already installed, fine */
+        ESP_LOGE(TAG, "gpio_install_isr_service failed: %s", esp_err_to_name(err));
+        return err;
+    }
+    err = gpio_isr_handler_add(PIN_PAUSE, button_isr, NULL);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "gpio_isr_handler_add failed: %s", esp_err_to_name(err));
+        return err;
+    }
+
+    /* ---- 10 ms timer and the sampling task ---- */
+    if (xTaskCreate(sample_task, "inputs", 3072, NULL, 5, &s_task) != pdPASS) {
+        return ESP_ERR_NO_MEM;
+    }
+    const esp_timer_create_args_t timer_args = { .callback = timer_cb, .name = "inputs" };
+    err = esp_timer_create(&timer_args, &s_timer);
+    if (err == ESP_OK) err = esp_timer_start_periodic(s_timer, SAMPLE_PERIOD_US);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "sampling timer failed: %s", esp_err_to_name(err));
+        return err;
+    }
+
+    s_started = true;
+    ESP_LOGI(TAG, "ready: 3 pots at 100 Hz (8-sample average), pause button on GPIO %d", PIN_PAUSE);
     return ESP_OK;
 }
 
-uint16_t inputs_get_pan(void)
+/* Raw 12-bit average -> 0..1000 with the saved calibration. Clamps outside [min, max]. */
+static uint16_t calibrate(int idx, uint16_t raw)
 {
-    uint32_t ms = (uint32_t)(esp_timer_get_time() / 1000) % 20000; /* position in a 20 s cycle */
-    if (ms < 10000) {
-        return (uint16_t)(ms / 10);              /* first 10 s: 0 -> 1000 */
+    pot_cal_t cal = config_get_pot_cal(idx);
+    if (cal.min >= cal.max) {               /* config rejects this, but never divide by zero */
+        cal.min = 0;
+        cal.max = ADC_MAX;
     }
-    return (uint16_t)(1000 - (ms - 10000) / 10); /* next 10 s: 1000 -> 0 */
+    if (raw <= cal.min) return 0;
+    if (raw >= cal.max) return OUT_MAX;
+    return (uint16_t)(((uint32_t)(raw - cal.min) * OUT_MAX) / (cal.max - cal.min));
 }
 
-uint16_t inputs_get_zoom(void)        { return 0; }
-uint16_t inputs_get_radio(void)       { return 550; }
-uint8_t  inputs_get_pause_count(void) { return 0; }
-bool     inputs_ok(void)              { return true; }
+static uint16_t get_calibrated(int idx)
+{
+    uint16_t raw = 0;
+    if (s_lock) {
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        raw = s_avg[idx];
+        xSemaphoreGive(s_lock);
+    }
+    return calibrate(idx, raw);
+}
+
+uint16_t inputs_get_pan(void)   { return get_calibrated(0); }
+uint16_t inputs_get_zoom(void)  { return get_calibrated(1); }
+uint16_t inputs_get_radio(void) { return get_calibrated(2); }
+
+uint8_t inputs_get_pause_count(void)
+{
+    portENTER_CRITICAL(&s_btn_mux);
+    uint8_t n = s_pause_count;
+    portEXIT_CRITICAL(&s_btn_mux);
+    return n;
+}
+
+bool inputs_ok(void)
+{
+    if (!s_started || s_lock == NULL) return false;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    bool ok = s_ok;
+    xSemaphoreGive(s_lock);
+    return ok;
+}
 
 void inputs_get_raw(uint16_t raw[3])
 {
-    /* Pretend the raw 12-bit ADC values are the calibrated values scaled up. */
-    raw[0] = (uint16_t)(inputs_get_pan()   * 4095 / 1000);
-    raw[1] = (uint16_t)(inputs_get_zoom()  * 4095 / 1000);
-    raw[2] = (uint16_t)(inputs_get_radio() * 4095 / 1000);
+    if (s_lock == NULL) {
+        raw[0] = raw[1] = raw[2] = 0;
+        return;
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    for (int i = 0; i < NUM_POTS; i++) raw[i] = s_avg[i];
+    xSemaphoreGive(s_lock);
 }
