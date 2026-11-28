@@ -86,7 +86,7 @@ public class PanoramaView : MonoBehaviour
     }
 
     // Scene view helper: the 11 slice boundaries as lines from the camera (sector 0 on the left).
-    private void OnDrawGizmosSelected()
+    private void OnDrawGizmos/*Selected*/()
     {
         Vector3 o = transform.position;
         for (int i = 0; i <= SectorCount; i++)
