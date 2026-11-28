@@ -10,7 +10,7 @@
 //     events, checks the 500 ms heartbeat and sends output packets. So game code never runs
 //     on the network thread.
 //
-// Keyboard fallback (UseKeyboard = true): A/D or mouse X = pan, W/S = zoom, Q/E = radio,
+// Keyboard fallback (UseKeyboard = true): A/D = pan, W/S = zoom, Q/E = radio,
 // 1/2/3 = cards, Esc = pause. Connected is always true in this mode and nothing is sent.
 
 using System;
@@ -69,7 +69,7 @@ public class ControllerLink : MonoBehaviour
         cueId = cue;
     }
 
-    [Tooltip("Fallback mode: drive inputs from keyboard and mouse instead of the controller.")]
+    [Tooltip("Fallback mode: drive inputs from keyboard instead of the controller.")]
     public bool UseKeyboard;
 
     [Header("Debug")]
@@ -391,9 +391,6 @@ public class ControllerLink : MonoBehaviour
         Zoom01  = Mathf.Clamp01(Zoom01  + Axis(KeyW(), KeyS()) * ZoomSpeed * dt);
         Radio01 = Mathf.Clamp01(Radio01 + Axis(KeyE(), KeyQ()) * RadioSpeed * dt);
 
-        // Moving the mouse sideways sets pan directly from its screen position.
-        if (MouseMovedX(out float mouseX01)) Pan01 = mouseX01;
-
         if (Pressed1()) { lastCard = CardType.Ground;     OnCardTapped?.Invoke(CardType.Ground); }
         if (Pressed2()) { lastCard = CardType.Helicopter; OnCardTapped?.Invoke(CardType.Helicopter); }
         if (Pressed3()) { lastCard = CardType.AirTanker;  OnCardTapped?.Invoke(CardType.AirTanker); }
@@ -413,14 +410,7 @@ public class ControllerLink : MonoBehaviour
     static bool Pressed2()   => Pressed(Key.Digit2);
     static bool Pressed3()   => Pressed(Key.Digit3);
     static bool PressedEsc() => Pressed(Key.Escape);
-    static bool MouseMovedX(out float x01)
-    {
-        x01 = 0f;
-        var m = Mouse.current;
-        if (m == null || Mathf.Approximately(m.delta.ReadValue().x, 0f)) return false;
-        x01 = Mathf.Clamp01(m.position.ReadValue().x / Screen.width);
-        return true;
-    }
+
 #else
     static bool KeyA() => Input.GetKey(KeyCode.A);  static bool KeyD() => Input.GetKey(KeyCode.D);
     static bool KeyW() => Input.GetKey(KeyCode.W);  static bool KeyS() => Input.GetKey(KeyCode.S);
@@ -429,13 +419,6 @@ public class ControllerLink : MonoBehaviour
     static bool Pressed2()   => Input.GetKeyDown(KeyCode.Alpha2);
     static bool Pressed3()   => Input.GetKeyDown(KeyCode.Alpha3);
     static bool PressedEsc() => Input.GetKeyDown(KeyCode.Escape);
-    static bool MouseMovedX(out float x01)
-    {
-        x01 = 0f;
-        if (Mathf.Approximately(Input.GetAxis("Mouse X"), 0f)) return false;
-        x01 = Mathf.Clamp01(Input.mousePosition.x / Screen.width);
-        return true;
-    }
 #endif
 
     // =====================================================================
