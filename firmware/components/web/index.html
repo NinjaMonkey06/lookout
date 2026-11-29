@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lookout controller</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 720px; margin: 0 auto; padding: 10px; background: #f4f4f4; color: #222; }
+  h1 { font-size: 1.3em; margin: 6px 0; }
+  h2 { font-size: 1.05em; margin: 0 0 8px; }
+  section { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 12px; margin: 12px 0; }
+  table { border-collapse: collapse; width: 100%; }
+  td, th { padding: 3px 6px; text-align: left; border-bottom: 1px solid #eee; font-size: .9em; }
+  input[type=number], input[type=text] { width: 84px; padding: 4px; }
+  select { width: auto; padding: 4px; }
+  input[type=range] { width: 100%; }
+  button { padding: 5px 10px; margin: 2px; cursor: pointer; }
+  .ok { color: #080; font-weight: 600; }
+  .bad { color: #c00; font-weight: 600; }
+  .note { color: #666; font-size: .85em; margin: 4px 0; }
+  #msg { position: sticky; top: 0; padding: 8px 10px; border-radius: 6px; display: none; font-size: .95em; z-index: 5; }
+  #msg.good { background: #d8f2d8; border: 1px solid #8c8; }
+  #msg.err { background: #fbdada; border: 1px solid #d88; }
+  #link { color: #c00; font-weight: 600; min-height: 1.2em; }
+  .row { margin: 4px 0; }
+</style>
+</head>
+<body>
+<h1>Lookout controller</h1>
+<div id="msg"></div>
+<div id="link"></div>
+
+<section>
+  <h2>Live readings</h2>
+  <table>
+    <tr><th></th><th>Raw (0 to 4095)</th><th>Calibrated (0 to 1000)</th></tr>
+    <tr><td>PAN</td><td id="raw0"></td><td id="val0"></td></tr>
+    <tr><td>ZOOM</td><td id="raw1"></td><td id="val1"></td></tr>
+    <tr><td>RADIO</td><td id="raw2"></td><td id="val2"></td></tr>
+  </table>
+  <table style="margin-top:8px">
+    <tr><td>Pause presses (counter)</td><td id="pause"></td><td>Inputs</td><td id="inok"></td></tr>
+    <tr><td>RFID taps (counter)</td><td id="taps"></td><td>RFID reader</td><td id="rfok"></td></tr>
+    <tr><td>Unity link</td><td id="conn"></td><td>Round trip avg / min (ms)</td><td id="rtt"></td></tr>
+    <tr><td>Packets sent / received</td><td id="pk"></td><td>Packets lost</td><td id="lost"></td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>Potentiometer calibration</h2>
+  <p class="note">Press Record, turn the knob through its full range, press Stop, then Save. Values are raw ADC readings (0 to 4095).</p>
+  <table>
+    <tr><th>Pot</th><th>Min</th><th>Max</th><th></th></tr>
+    <tr><td>PAN</td><td><input type="number" id="pmin0"></td><td><input type="number" id="pmax0"></td>
+        <td><button id="rec0" onclick="toggleRec(0)">Record</button><button onclick="savePot(0)">Save</button></td></tr>
+    <tr><td>ZOOM</td><td><input type="number" id="pmin1"></td><td><input type="number" id="pmax1"></td>
+        <td><button id="rec1" onclick="toggleRec(1)">Record</button><button onclick="savePot(1)">Save</button></td></tr>
+    <tr><td>RADIO</td><td><input type="number" id="pmin2"></td><td><input type="number" id="pmax2"></td>
+        <td><button id="rec2" onclick="toggleRec(2)">Record</button><button onclick="savePot(2)">Save</button></td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>Servo needle calibration</h2>
+  <p class="note">Jog the needle with the slider or the buttons (pulse width in microseconds, 500 to 2500). Stop 50 us before the needle strains at an end. Use the buttons to copy the jog value into Left, Centre or Right, then Save.</p>
+  <div class="row"><input type="range" id="jogs" min="500" max="2500" step="5" oninput="setJog(+this.value)"></div>
+  <div class="row">
+    <button onclick="nudge(-50)">-50</button><button onclick="nudge(-10)">-10</button>
+    <input type="number" id="jogv" min="500" max="2500" onchange="setJog(+this.value)">
+    <button onclick="nudge(10)">+10</button><button onclick="nudge(50)">+50</button>
+    <button onclick="stopJog()">Release needle</button>
+  </div>
+  <table>
+    <tr><th></th><th>Pulse (us)</th><th></th></tr>
+    <tr><td>Left</td><td><input type="number" id="sl"></td><td><button onclick="useJog('sl')">Use jog value</button><button onclick="showSaved(-100)">Show saved</button></td></tr>
+    <tr><td>Centre</td><td><input type="number" id="sc"></td><td><button onclick="useJog('sc')">Use jog value</button><button onclick="showSaved(0)">Show saved</button></td></tr>
+    <tr><td>Right</td><td><input type="number" id="sr"></td><td><button onclick="useJog('sr')">Use jog value</button><button onclick="showSaved(100)">Show saved</button></td></tr>
+  </table>
+  <div class="row"><button onclick="saveServo()">Save servo calibration</button></div>
+</section>
+
+<section>
+  <h2>Card registry</h2>
+  <p>Last tap: <b id="lastuid">none</b> <span id="lasttype"></span></p>
+  <div class="row">
+    UID <input type="text" id="cuid" maxlength="8" placeholder="1A2B3C4D">
+    <button onclick="useLast()">Use last tapped</button>
+    Type <select id="ctype"><option value="1">1 Ground crew</option><option value="2">2 Helicopter</option><option value="3">3 Air tanker</option></select>
+    <button onclick="saveCard()">Save card</button>
+  </div>
+  <table id="cards"><tr><th>UID</th><th>Type</th></tr></table>
+  <p class="note">Saving a UID that is already in the list changes its type. Up to 16 cards.</p>
+</section>
+
+<script>
+var $ = function (id) { return document.getElementById(id); };
+var TYPES = { 1: "Ground crew", 2: "Helicopter", 3: "Air tanker", 255: "Unknown card" };
+var st = null, filled = false, jog = null;
+var rec = [false, false, false], recMin = [4095, 4095, 4095], recMax = [0, 0, 0];
+
+function msg(text, good) {
+  var m = $("msg");
+  m.textContent = text;
+  m.className = good ? "good" : "err";
+  m.style.display = "block";
+  clearTimeout(msg.t);
+  msg.t = setTimeout(function () { m.style.display = "none"; }, 6000);
+}
+
+function post(url, obj) {
+  return fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams(obj).toString()
+  }).then(function (r) {
+    return r.text().then(function (t) { return { ok: r.ok, text: t }; });
+  });
+}
+
+function send(url, obj, okText, after) {
+  post(url, obj).then(function (r) {
+    msg(r.ok ? okText : r.text, r.ok);
+    if (r.ok && after) after();
+  }).catch(function () { msg("No answer from the controller", false); });
+}
+
+function yesno(v) { return v ? '<span class="ok">ok</span>' : '<span class="bad">not ok</span>'; }
+
+function fillFields() {
+  for (var i = 0; i < 3; i++) {
+    $("pmin" + i).value = st.pot[i][0];
+    $("pmax" + i).value = st.pot[i][1];
+  }
+  $("sl").value = st.servo[0];
+  $("sc").value = st.servo[1];
+  $("sr").value = st.servo[2];
+  if (jog === null) { $("jogv").value = st.servo[1]; $("jogs").value = st.servo[1]; }
+  filled = true;
+}
+
+function render() {
+  for (var i = 0; i < 3; i++) {
+    $("raw" + i).textContent = st.raw[i];
+    $("val" + i).textContent = st.val[i];
+    if (rec[i]) {
+      if (st.raw[i] < recMin[i]) recMin[i] = st.raw[i];
+      if (st.raw[i] > recMax[i]) recMax[i] = st.raw[i];
+      $("pmin" + i).value = recMin[i];
+      $("pmax" + i).value = recMax[i];
+    }
+  }
+  $("pause").textContent = st.pause;
+  $("taps").textContent = st.taps;
+  $("inok").innerHTML = yesno(st.inputs);
+  $("rfok").innerHTML = yesno(st.rfid);
+  $("conn").innerHTML = st.net.conn ? '<span class="ok">connected</span>' : '<span class="bad">no Unity</span>';
+  $("rtt").textContent = st.net.rtt + " / " + st.net.rttmin;
+  $("pk").textContent = st.net.sent + " / " + st.net.recv;
+  $("lost").textContent = st.net.lost;
+
+  if (st.uid !== "00000000") {
+    $("lastuid").textContent = st.uid;
+    $("lasttype").textContent = "(" + (TYPES[st.card] || "?") + ")";
+  }
+  var t = '<tr><th>UID</th><th>Type</th></tr>';
+  for (var k = 0; k < st.cards.length; k++) {
+    t += "<tr><td>" + st.cards[k][0] + "</td><td>" + st.cards[k][1] + " " + (TYPES[st.cards[k][1]] || "") + "</td></tr>";
+  }
+  $("cards").innerHTML = t;
+  if (!filled) fillFields();
+}
+
+function poll() {
+  fetch("/status", { cache: "no-store" })
+    .then(function (r) { return r.json(); })
+    .then(function (j) { st = j; $("link").textContent = ""; render(); })
+    .catch(function () { $("link").textContent = "No answer from the controller"; })
+    .then(function () { setTimeout(poll, 500); });
+}
+
+/* ---- pots ---- */
+function toggleRec(i) {
+  rec[i] = !rec[i];
+  if (rec[i]) { recMin[i] = 4095; recMax[i] = 0; }
+  $("rec" + i).textContent = rec[i] ? "Stop" : "Record";
+}
+function savePot(i) {
+  rec[i] = false;
+  $("rec" + i).textContent = "Record";
+  send("/cal/pot", { idx: i, min: $("pmin" + i).value, max: $("pmax" + i).value }, "Saved pot calibration");
+}
+
+/* ---- servo ---- */
+function clampUs(v) { return Math.max(500, Math.min(2500, Math.round(v) || 1500)); }
+function sendJog() {
+  if (jog === null) return;
+  post("/servo/test", { us: jog }).catch(function () {});
+}
+function setJog(v) {
+  jog = clampUs(v);
+  $("jogv").value = jog;
+  $("jogs").value = jog;
+  sendJog();
+}
+function nudge(d) { setJog((jog === null ? +$("jogv").value : jog) + d); }
+function stopJog() { jog = null; msg("Needle released, back to normal in about 4 s", true); }
+function useJog(id) {
+  $(id).value = jog === null ? clampUs(+$("jogv").value) : jog;
+}
+function showSaved(w) {
+  jog = null;
+  send("/servo/test", { w: w }, "Needle at the saved position for 4 s");
+}
+function saveServo() {
+  send("/cal/servo", { left: $("sl").value, centre: $("sc").value, right: $("sr").value }, "Saved servo calibration");
+}
+setInterval(sendJog, 1500);
+
+/* ---- cards ---- */
+function useLast() {
+  if (st && st.uid !== "00000000") $("cuid").value = st.uid;
+  else msg("No card has been tapped yet", false);
+}
+function saveCard() {
+  send("/card", { uid: $("cuid").value.trim(), type: $("ctype").value }, "Saved card");
+}
+
+poll();
+</script>
+</body>
+</html>

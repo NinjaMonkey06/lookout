@@ -79,6 +79,7 @@ static bool     s_disconnected = true;  /* power-up state: not connected yet */
 static uint8_t  s_pending_cue;          /* 0 = none; consumed by the audio tick */
 static bool     s_test_on;              /* servo calibration test override */
 static int8_t   s_test_wind;
+static uint16_t s_test_us;              /* 0 = use s_test_wind, else a raw pulse width */
 static int64_t  s_test_until_us;
 
 static esp_timer_handle_t s_servo_timer;
@@ -314,6 +315,7 @@ static void servo_led_tick(void *arg)
     bool    disc   = s_disconnected;
     bool    test   = s_test_on;
     int8_t  twind  = s_test_wind;
+    uint16_t tus   = s_test_us;
     if (test && esp_timer_get_time() >= s_test_until_us) {
         s_test_on = false;
         test = false;
@@ -324,7 +326,7 @@ static void servo_led_tick(void *arg)
      * While merely inactive the wind simply stops changing, so the needle holds. */
     servo_cal_t cal = config_get_servo_cal();
     int wind_now = test ? twind : (disc ? 0 : wind);
-    int target = wind_to_us(wind_now, cal);
+    int target = (test && tus != 0) ? (int)tus : wind_to_us(wind_now, cal);
 
     if (s_pos_us < target) {
         s_pos_us += SLEW_STEP_US;
@@ -519,6 +521,21 @@ void outputs_servo_test(int8_t wind)
     xSemaphoreTake(s_lock, portMAX_DELAY);
     s_test_on = true;
     s_test_wind = wind;
+    s_test_us = 0;
+    s_test_until_us = esp_timer_get_time() + (int64_t)SERVO_TEST_MS * 1000;
+    xSemaphoreGive(s_lock);
+}
+
+/* Raw-pulse version of the test above, so the calibration page can jog the needle to find the
+ * left / centre / right pulse widths. Held for 4 s, then normal behaviour resumes. */
+void outputs_servo_test_us(uint16_t us)
+{
+    if (s_lock == NULL) return;
+    if (us < 500)  us = 500;
+    if (us > 2500) us = 2500;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    s_test_on = true;
+    s_test_us = us;
     s_test_until_us = esp_timer_get_time() + (int64_t)SERVO_TEST_MS * 1000;
     xSemaphoreGive(s_lock);
 }

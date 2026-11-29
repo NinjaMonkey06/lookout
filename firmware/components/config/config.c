@@ -265,6 +265,19 @@ uint8_t config_lookup_card(uint32_t uid)
     return type;
 }
 
+uint8_t config_get_cards(uint32_t *uids, uint8_t *types, uint8_t max)
+{
+    if (uids == NULL || types == NULL) return 0;
+    lock();
+    uint8_t n = (s_n_cards < max) ? s_n_cards : max;
+    for (uint8_t i = 0; i < n; i++) {
+        uids[i]  = s_cards[i].uid;
+        types[i] = s_cards[i].type;
+    }
+    unlock();
+    return n;
+}
+
 esp_err_t config_set_card(uint32_t uid, uint8_t card_type)
 {
     if (uid == 0 || card_type < CARD_FIRST || card_type > CARD_LAST) return ESP_ERR_INVALID_ARG;

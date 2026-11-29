@@ -13,3 +13,7 @@ servo_cal_t config_get_servo_cal(void);
 esp_err_t   config_set_servo_cal(servo_cal_t cal);
 uint8_t     config_lookup_card(uint32_t uid); /* 255 if unknown */
 esp_err_t   config_set_card(uint32_t uid, uint8_t card_type);
+
+/* ADDED (not in the doc's section 6 yet): lists the registry for the card page.
+ * Copies up to max entries into uids[] / types[] and returns how many. */
+uint8_t     config_get_cards(uint32_t *uids, uint8_t *types, uint8_t max);
