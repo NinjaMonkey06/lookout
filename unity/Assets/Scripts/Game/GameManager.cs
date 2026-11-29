@@ -122,11 +122,13 @@ public class GameManager : MonoBehaviour
         if (State == GameState.Paused && Connected) SetState(GameState.Running);
     }
 
-    //The controller's pause button: pauses while running, resumes while paused.
+    //The controller's pause button: pauses while running, resumes while paused,
+    //and starts a new shift from the end screen (the game has no on-screen buttons).
     public void TogglePause()
     {
         if (State == GameState.Running) Pause();
         else if (State == GameState.Paused) Resume();
+        else if (State == GameState.Ended) StartShift();
     }
 
     //Card taps count only while Running.
