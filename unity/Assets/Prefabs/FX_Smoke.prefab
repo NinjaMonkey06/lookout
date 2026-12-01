@@ -4992,7 +4992,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: afdde982fa6918d4dbab255ddf1c8826, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::FireInstance
-  smoke: {fileID: 5633479826330925814}
   glow: {fileID: 5148688806881760688}
   crackle: {fileID: 0}
   sizeForStrength:
