@@ -137,6 +137,7 @@ public class FireSystem : MonoBehaviour
 
     private void SpawnRandomFire(float progress01)
     {
+        if (BurningCount >= config.maxFiresForNewSpawn) return;   // anti-snowball: let the player catch up
         clearSectors.Clear();
         for (int i = 0; i < strengths.Length; i++)
             if (strengths[i] == 0) clearSectors.Add(i);

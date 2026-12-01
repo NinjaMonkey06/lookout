@@ -58,6 +58,8 @@ public class GameConfig : ScriptableObject
     [Header("New fires (T1, seconds between fires)")]
     public FloatRange t1Start = new FloatRange(25f, 35f);
     public FloatRange t1End = new FloatRange(8f, 12f);
+    [Tooltip("No new random fire starts while this many sectors are burning. Spread still happens.")]
+    public int maxFiresForNewSpawn = 3;
 
     [Header("Wind (T3, seconds between wind shifts)")]
     public FloatRange t3Start = new FloatRange(40f, 60f);
