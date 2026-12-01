@@ -83,8 +83,8 @@ public class CompassStrip : MonoBehaviour
             labels[i].name = $"Label {i}";
             labels[i].gameObject.SetActive(true);
             labels[i].text = (showFrequency && radio != null)
-                ? $"{i}\n<size=70%>{radio.FrequencyOf(i):0.0}</size>"
-                : i.ToString();
+                ? $"{i+1}\n<size=70%>{radio.FrequencyOf(i):0.0}</size>"
+                : (i+1).ToString();
         }
 
         notchTemplate.gameObject.SetActive(false);
