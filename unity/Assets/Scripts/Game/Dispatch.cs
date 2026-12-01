@@ -44,6 +44,7 @@ public class Dispatch : MonoBehaviour
     private class Crew
     {
         public int sector;
+        public CardType card;    // which card sent it (for the HUD)
         public bool success;     // decided at the tap
         public float timeLeft;   // seconds until arrival
     }
@@ -90,7 +91,37 @@ public class Dispatch : MonoBehaviour
         return false;
     }
 
-    
+    //HUD: the crew travelling to this sector, if any. Read-only.
+    public bool TryGetCrewInTransit(int sector, out CardType card, out float secondsLeft)
+    {
+        for (int i = 0; i < crewsInTransit.Count; i++)
+        {
+            if (crewsInTransit[i].sector != sector) continue;
+            card = crewsInTransit[i].card;
+            secondsLeft = crewsInTransit[i].timeLeft;
+            return true;
+        }
+        card = CardType.None;
+        secondsLeft = 0f;
+        return false;
+    }
+
+    //HUD: where this card's crew is going, if it is travelling. Read-only.
+    public bool TryGetCrewForCard(CardType card, out int sector, out float secondsLeft)
+    {
+        for (int i = 0; i < crewsInTransit.Count; i++)
+        {
+            if (crewsInTransit[i].card != card) continue;
+            sector = crewsInTransit[i].sector;
+            secondsLeft = crewsInTransit[i].timeLeft;
+            return true;
+        }
+        sector = -1;
+        secondsLeft = 0f;
+        return false;
+    }
+
+
 
     //Call once when a shift begins. Clears cooldowns and crews in flight.
     public void StartShift()
@@ -138,6 +169,7 @@ public class Dispatch : MonoBehaviour
         crewsInTransit.Add(new Crew
         {
             sector = sector,
+            card = card,
             success = def.maxStrength >= strength,
             timeLeft = def.travelTime
         });

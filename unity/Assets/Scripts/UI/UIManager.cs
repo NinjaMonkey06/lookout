@@ -1,4 +1,4 @@
-// UIManager.cs � Ahmad (design doc, sections 7, 9 and 14).
+﻿// UIManager.cs — Ahmad (design doc, sections 7, 9 and 14).
 //
 // The HUD and the screens. Read-only: it shows what GameManager, RadioTuning, Dispatch and
 // PanoramaView report, and its buttons only call GameManager's public methods.
@@ -36,6 +36,8 @@ public class UIManager : MonoBehaviour
     [SerializeField] private TMP_Text sectorFreqText;     // value: "154.50  [TUNED]"
     [Tooltip("Filled images over the crew icons, in order: Ground, Helicopter, Air tanker. 1 = just used, 0 = ready.")]
     [SerializeField] private Image[] cooldownOverlays = new Image[3];
+    [Tooltip("The name under each card: Ground, Helicopter, Air tanker. Shows the destination while travelling.")]
+    [SerializeField] private TMP_Text[] crewNameTexts = new TMP_Text[3];
     [SerializeField] private TMP_Text messageText;
     [SerializeField] private float messageSeconds = 2.5f;
 
@@ -48,6 +50,7 @@ public class UIManager : MonoBehaviour
     [SerializeField] private GameObject menuPanel;        // optional: only if GameManager's autoStart is off
 
     private static readonly CardType[] Crews = { CardType.Ground, CardType.Helicopter, CardType.AirTanker };
+    private static readonly string[] CrewNames = { "Ground Crew", "Helicopter", "Air Tanker" };
 
     private float messageTimeLeft;
     private bool pausedByDisconnect;   // true from a disconnect until the game leaves Paused
@@ -114,6 +117,16 @@ public class UIManager : MonoBehaviour
         {
             if (cooldownOverlays[i] != null)
                 cooldownOverlays[i].fillAmount = dispatch.GetCooldown01(Crews[i]);
+        }
+
+
+        // Under each card: its name, or where its crew is going and how long until it arrives.
+        for (int i = 0; i < crewNameTexts.Length && i < Crews.Length; i++)
+        {
+            if (crewNameTexts[i] == null) continue;
+            crewNameTexts[i].text = dispatch.TryGetCrewForCard(Crews[i], out int target, out float secondsLeft)
+                ? $"S{target + 1} → {Mathf.CeilToInt(secondsLeft)}s"
+                : CrewNames[i];
         }
     }
 

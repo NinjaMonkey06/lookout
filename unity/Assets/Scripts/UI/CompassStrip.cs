@@ -1,11 +1,11 @@
-// CompassStrip.cs — Ahmad (design doc, section 14: HUD).
+ï»¿// CompassStrip.cs â€” Ahmad (design doc, section 14: HUD).
 //
 // A horizontal compass bar for the tower view:
-//   - a fixed centre notch (where the camera points) — a separate UI image you place in the middle;
-//   - 11 sector-boundary notches (?90°, ?72°, ..., +90°) that slide as the camera pans;
+//   - a fixed centre notch (where the camera points) â€” a separate UI image you place in the middle;
+//   - 11 sector-boundary notches (?90Â°, ?72Â°, ..., +90Â°) that slide as the camera pans;
 //   - 10 sector labels, one between each pair of notches, with the sector in view highlighted.
 //
-// Position of anything on the strip:  x = (its angle ? camera yaw) × (strip width / visibleDegrees)
+// Position of anything on the strip:  x = (its angle ? camera yaw) Ã— (strip width / visibleDegrees)
 // so the centre of the strip is always the camera's direction. Uses PanoramaView.Yaw (the smoothed
 // yaw, ?90..+90 around the valley centre), so the strip moves exactly like the view.
 //
@@ -34,16 +34,31 @@ public class CompassStrip : MonoBehaviour
     [Tooltip("The two end notches (edges of the panorama) are this many times wider.")]
     [SerializeField] private float edgeNotchWidth = 2f;
 
+    [Header("Crew on the way (optional)")]
+    [Tooltip("Leave empty to turn the crew markers off.")]
+    [SerializeField] private Dispatch dispatch;
+    [Tooltip("Child text styled in the editor (e.g. under the sector number). Cloned once per sector.")]
+    [SerializeField] private TMP_Text crewTemplate;
+    [Tooltip("Ground crew, Helicopter, Air tanker: same colours as the card frames.")]
+    [SerializeField]
+    private Color[] crewColors =
+    {
+        new Color32(0x6B, 0x7D, 0x3A, 0xFF),
+        new Color32(0xC0, 0x8A, 0x2E, 0xFF),
+        new Color32(0xA8, 0x45, 0x2F, 0xFF)
+    };
+
     [Header("Labels")]
     [SerializeField] private bool showFrequency = false;
     [SerializeField] private Color labelColor = Color.white;
     [SerializeField] private Color currentSectorColor = new Color(1f, 0.8f, 0.2f);
 
     private const float HalfSweep = 90f;                                  // same as PanoramaView
-    private const float SectorWidth = 2f * HalfSweep / PanoramaView.SectorCount;   // 18°
+    private const float SectorWidth = 2f * HalfSweep / PanoramaView.SectorCount;   // 18Â°
 
     private RectTransform[] notches;
     private TMP_Text[] labels;
+    private TMP_Text[] crewMarkers;   // one per sector, null if crew markers are off
 
     private void Awake()
     {
@@ -87,6 +102,18 @@ public class CompassStrip : MonoBehaviour
                 : (i+1).ToString();
         }
 
+        if (dispatch != null && crewTemplate != null)
+        {
+            crewMarkers = new TMP_Text[n];
+            for (int i = 0; i < n; i++)
+            {
+                crewMarkers[i] = Instantiate(crewTemplate, crewTemplate.transform.parent);
+                crewMarkers[i].name = $"Crew {i}";
+                crewMarkers[i].gameObject.SetActive(false);   // shown only while a crew travels there
+            }
+        }
+        if (crewTemplate != null) crewTemplate.gameObject.SetActive(false);
+
         notchTemplate.gameObject.SetActive(false);
         labelTemplate.gameObject.SetActive(false);
     }
@@ -109,6 +136,19 @@ public class CompassStrip : MonoBehaviour
             float angle = -HalfSweep + (i + 0.5f) * SectorWidth;     // middle of sector i
             SetX(labels[i].rectTransform, (angle - yaw) * pixelsPerDegree);
             labels[i].color = (i == current) ? currentSectorColor : labelColor;
+
+
+            if (crewMarkers != null)
+            {
+                bool travelling = dispatch.TryGetCrewInTransit(i, out CardType card, out float secondsLeft);
+                crewMarkers[i].gameObject.SetActive(travelling);
+                if (travelling)
+                {
+                    SetX(crewMarkers[i].rectTransform, (angle - yaw) * pixelsPerDegree);
+                    crewMarkers[i].text = $"â†’{Mathf.CeilToInt(secondsLeft)}"; int c = (int)card - 1;   // Ground = 1 -> colour 0
+                    if (c >= 0 && c < crewColors.Length) crewMarkers[i].color = crewColors[c];
+                }
+            }
         }
     }
 
