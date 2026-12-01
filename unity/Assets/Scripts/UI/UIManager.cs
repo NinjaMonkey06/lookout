@@ -28,9 +28,12 @@ public class UIManager : MonoBehaviour
     [Tooltip("Image with Image Type = Filled. Shows forest health 0..1.")]
     [SerializeField] private Image meterFill;
     [SerializeField] private TMP_Text meterText;          // "Forest 87%"
+    [Tooltip("Meter colour by value: left = 0% (red), right = 100% (olive).")]
+    [SerializeField] private Gradient meterColour;
     [SerializeField] private TMP_Text timerText;          // "3:42"
-    [SerializeField] private TMP_Text radioText;          // "RADIO 153.42 MHz"
-    [SerializeField] private TMP_Text sectorText;         // "SECTOR 4 · 154.50 MHz"
+    [SerializeField] private TMP_Text radioText;          // value only: "153.42 MHz" (the "RADIO" label is static text)
+    [SerializeField] private TMP_Text sectorText;         // label: "SECTOR 5" (shown 1..10)
+    [SerializeField] private TMP_Text sectorFreqText;     // value: "154.50  [TUNED]"
     [Tooltip("Filled images over the crew icons, in order: Ground, Helicopter, Air tanker. 1 = just used, 0 = ready.")]
     [SerializeField] private Image[] cooldownOverlays = new Image[3];
     [SerializeField] private TMP_Text messageText;
@@ -86,7 +89,11 @@ public class UIManager : MonoBehaviour
 
     private void UpdateHud()
     {
-        if (meterFill != null) meterFill.fillAmount = game.Meter01;
+        if (meterFill != null)
+        {
+            meterFill.fillAmount = game.Meter01;
+            if (meterColour != null) meterFill.color = meterColour.Evaluate(game.Meter01);
+        }
         if (meterText != null) meterText.text = $"{Mathf.CeilToInt(game.Meter01 * 100f)}%";
 
         if (timerText != null)
@@ -95,13 +102,13 @@ public class UIManager : MonoBehaviour
             timerText.text = $"{s / 60}:{s % 60:00}";
         }
 
-        if (radioText != null) radioText.text = $"RADIO {radio.CurrentFrequency:0.00} MHz";
-        if (sectorText != null)
-        {
-            int sector = panorama.CurrentSector;
-            bool locked = radio.TunedSector == sector;    // tuned to the sector you are looking at
-            sectorText.text = $"SECTOR {sector} · {radio.FrequencyOf(sector):0.00} MHz" + (locked ? "  [TUNED]" : "");
-        }
+        if (radioText != null) radioText.text = $"{radio.CurrentFrequency:0.00} MHz";
+
+        int sector = panorama.CurrentSector;
+        bool locked = radio.TunedSector == sector;        // tuned to the sector you are looking at
+        if (sectorText != null) sectorText.text = $"SECTOR {sector + 1}";
+        if (sectorFreqText != null)
+            sectorFreqText.text = $"{radio.FrequencyOf(sector):0.00} MHz" + (locked ? "  [TUNED]" : "");
 
         for (int i = 0; i < cooldownOverlays.Length && i < Crews.Length; i++)
         {
