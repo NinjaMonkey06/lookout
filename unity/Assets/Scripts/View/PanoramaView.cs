@@ -38,6 +38,7 @@ public class PanoramaView : MonoBehaviour
     // ---------- Public read-only state ----------
     public int   CurrentSector { get; private set; }
     public float Yaw  { get; private set; }            // smoothed, −90..+90 relative to the centre
+    public float CentreYaw => centreYaw;              // world yaw of the valley centre (for the tower cab)
     public float Zoom { get; private set; } = 1f;      // smoothed, 1..zoomMax
 
     // =====================================================================
