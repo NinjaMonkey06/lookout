@@ -67,7 +67,7 @@ docs/                  design doc link, wiring sheet
 | RADIO buzzer | GPIO 13 (via transistor) | See buzzer circuit below |
 | FX buzzer | GPIO 21 (via transistor) | See buzzer circuit below |
 
-A full wiring sheet is in [`docs/wiring.pdf`](docs/wiring.pdf).
+A full wiring sheet is in [`docs/wiring.pdf`](docs/wiring.html).
 
 ### Wiring rules
 
