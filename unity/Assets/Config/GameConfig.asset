@@ -18,12 +18,12 @@ MonoBehaviour:
     max: 8
   startingMeter: 100
   t1Start:
-    min: 25
-    max: 35
+    min: 30
+    max: 40
   t1End:
-    min: 6
-    max: 9
-  maxFiresForNewSpawn: 3
+    min: 10
+    max: 14
+  maxFiresForNewSpawn: 2
   t3Start:
     min: 40
     max: 60
@@ -44,22 +44,22 @@ MonoBehaviour:
   - 20
   - 10
   spreadDelayCalm:
-  - min: 45
-    max: 55
-  - min: 40
-    max: 50
-  - min: 32
-    max: 42
+  - min: 55
+    max: 70
+  - min: 50
+    max: 62
+  - min: 42
+    max: 52
+  - min: 34
+    max: 44
   - min: 26
     max: 34
-  - min: 20
-    max: 28
   drainPerSecond:
-  - 0.08
-  - 0.12
-  - 0.2
-  - 0.3
-  - 0.45
+  - 0.06
+  - 0.09
+  - 0.15
+  - 0.22
+  - 0.34
   windSpreadFactor: 0.5
   crews:
   - name: Ground crew
@@ -74,7 +74,7 @@ MonoBehaviour:
     maxStrength: 5
     travelTime: 3
     cooldown: 20
-  alarmThreshold: 0.6
+  alarmThreshold: 0.45
   sectorCount: 10
   radioRange: 1000
   tunedWindow: 20

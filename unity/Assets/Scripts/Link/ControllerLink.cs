@@ -71,7 +71,7 @@ public class ControllerLink : MonoBehaviour
 
     [Tooltip("Fallback mode: drive inputs from keyboard instead of the controller.")]
     public bool UseKeyboard;
-    const int InputDeadband = 20;
+    const int InputDeadband = 30;
 
     [Header("Debug")]
     public bool ShowDebugPanel = true;

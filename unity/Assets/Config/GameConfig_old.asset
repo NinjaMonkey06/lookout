@@ -1,0 +1,85 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 207f92b229c11ac498ec895a80032335, type: 3}
+  m_Name: GameConfig_old
+  m_EditorClassIdentifier: Assembly-CSharp::GameConfig
+  shiftLength: 300
+  firstFireDelay:
+    min: 5
+    max: 8
+  startingMeter: 100
+  t1Start:
+    min: 25
+    max: 35
+  t1End:
+    min: 6
+    max: 9
+  maxFiresForNewSpawn: 3
+  t3Start:
+    min: 40
+    max: 60
+  t3End:
+    min: 20
+    max: 30
+  calmThreshold: 0.15
+  strengthWeightsStart:
+  - 45
+  - 30
+  - 15
+  - 8
+  - 2
+  strengthWeightsEnd:
+  - 15
+  - 25
+  - 30
+  - 20
+  - 10
+  spreadDelayCalm:
+  - min: 45
+    max: 55
+  - min: 40
+    max: 50
+  - min: 32
+    max: 42
+  - min: 26
+    max: 34
+  - min: 20
+    max: 28
+  drainPerSecond:
+  - 0.08
+  - 0.12
+  - 0.2
+  - 0.3
+  - 0.45
+  windSpreadFactor: 0.5
+  crews:
+  - name: Ground crew
+    maxStrength: 2
+    travelTime: 4
+    cooldown: 6
+  - name: Helicopter
+    maxStrength: 4
+    travelTime: 3
+    cooldown: 12
+  - name: Air tanker
+    maxStrength: 5
+    travelTime: 3
+    cooldown: 20
+  alarmThreshold: 0.6
+  sectorCount: 10
+  radioRange: 1000
+  tunedWindow: 20
+  staticFalloff: 50
+  frequencyMin: 150
+  frequencyMax: 160
+  zoomMax: 2.5
+  heartbeatTimeout: 0.5

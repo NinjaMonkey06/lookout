@@ -11,13 +11,14 @@
  *   so a new calibration from the web page takes effect immediately.
  *
  * PAUSE button (GPIO4, internal pull-up, button to GND):
- *   A GPIO interrupt records presses in a counter (+1 per debounced press, wraps at 255).
- *   Debounce is timestamp based: an edge only counts as a press if it is a FALLING edge and
- *   at least 30 ms have passed since the previous edge of any kind. Looking at every edge (not just
- *   falling ones) also ignores the bounce when the button is RELEASED, which would otherwise be
- *   counted as a second press after a long hold. The ISR does nothing else: no printing, no blocking.
+ *   Polled by the same 10 ms sampling task, with a "stable for N samples" debounce:
+ *   the button only counts as DOWN after 4 low readings in a row (40 ms), and only counts as UP
+ *   again after 8 high readings in a row (80 ms). A press is counted once, on the change to DOWN.
+ *   Any bounce shorter than that never changes the state, on press or on release, so a single
+ *   press can never count twice. The press counter is +1 per press and wraps at 255.
  *
- * Shared data: the averaged pot values are task data (mutex); the press counter is ISR data (spinlock).
+ * Shared data: the averaged pot values (mutex) and the press counter (spinlock) are written by the
+ * sampling task and read by other tasks through the getters.
  */
 #include "inputs.h"
 #include "config.h"
@@ -39,7 +40,8 @@ static const char *TAG = "inputs";
 #define NUM_POTS         3
 #define AVG_SAMPLES      8
 #define SAMPLE_PERIOD_US (10 * 1000)        /* 10 ms (section 6) */
-#define DEBOUNCE_US      (30 * 1000)        /* 30 ms (section 10) */
+#define PRESS_SAMPLES    4                  /* 4 x 10 ms = 40 ms low before a press counts */
+#define RELEASE_SAMPLES  8                  /* 8 x 10 ms = 80 ms high before the next press can count */
 #define ADC_MAX          4095
 #define OUT_MAX          1000
 
@@ -70,10 +72,11 @@ static uint16_t s_avg[NUM_POTS];            /* raw 12-bit averages */
 static bool     s_ok;                       /* last sampling cycle read every pot without error */
 static bool     s_started;                  /* inputs_init finished successfully */
 
-/* ---------- Button data (ISR) ---------- */
+/* ---------- Button data ---------- */
 static portMUX_TYPE  s_btn_mux = portMUX_INITIALIZER_UNLOCKED;
-static volatile uint8_t s_pause_count;      /* guarded by s_btn_mux */
-static volatile int64_t s_last_edge_us;     /* written only by the ISR */
+static uint8_t s_pause_count;               /* guarded by s_btn_mux (read by the link task) */
+static bool    s_btn_down;                  /* debounced state; only the sampling task uses these two */
+static int     s_btn_run;                   /* readings in a row that disagree with s_btn_down */
 
 /* =====================================================================
  * Sampling
@@ -130,6 +133,7 @@ static void sample_task(void *arg)
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         bool ok = sample_once();
+        button_poll();
         if (!ok && last_ok) {
             ESP_LOGE(TAG, "ADC read failed (inputs_ok is now false)");
         } else if (ok && !last_ok) {
@@ -143,17 +147,25 @@ static void sample_task(void *arg)
  * Pause button (ISR)
  * ===================================================================== */
 
-static void IRAM_ATTR button_isr(void *arg)
+/* Called every 10 ms by the sampling task. The state only changes after the new level has been
+ * read PRESS_SAMPLES (or RELEASE_SAMPLES) times in a row; any reading that agrees with the current
+ * state resets the run, so bounce never gets that far. */
+static void button_poll(void)
 {
-    int64_t now = esp_timer_get_time();
-    bool pressed = (gpio_get_level(PIN_PAUSE) == 0);          /* low = button down */
-    bool quiet = (now - s_last_edge_us) >= DEBOUNCE_US;        /* nothing happened for 30 ms before */
-    s_last_edge_us = now;
+    bool low = (gpio_get_level(PIN_PAUSE) == 0);              /* low = button down */
+    if (low == s_btn_down) {
+        s_btn_run = 0;                                         /* same as before: nothing to do */
+        return;
+    }
+    s_btn_run++;
+    if (s_btn_run < (low ? PRESS_SAMPLES : RELEASE_SAMPLES)) return;
 
-    if (pressed && quiet) {
-        portENTER_CRITICAL_ISR(&s_btn_mux);
+    s_btn_down = low;                                          /* the new level is stable: accept it */
+    s_btn_run = 0;
+    if (low) {
+        portENTER_CRITICAL(&s_btn_mux);
         s_pause_count++;                                       /* uint8_t: wraps at 255 on its own */
-        portEXIT_CRITICAL_ISR(&s_btn_mux);
+        portEXIT_CRITICAL(&s_btn_mux);
     }
 }
 
@@ -183,28 +195,19 @@ esp_err_t inputs_init(void)
     }
     sample_once();                          /* values are valid from the first getter call */
 
-    /* ---- Pause button: pull-up, interrupt on every edge (see the header comment) ---- */
+    /* ---- Pause button: input with pull-up, polled by the sampling task (no interrupt) ---- */
     gpio_config_t btn = {
         .pin_bit_mask = 1ULL << PIN_PAUSE,
         .mode = GPIO_MODE_INPUT,
         .pull_up_en = GPIO_PULLUP_ENABLE,
-        .intr_type = GPIO_INTR_ANYEDGE,
+        .intr_type = GPIO_INTR_DISABLE,
     };
     err = gpio_config(&btn);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "gpio_config(pause) failed: %s", esp_err_to_name(err));
         return err;
     }
-    err = gpio_install_isr_service(0);
-    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {   /* INVALID_STATE = already installed, fine */
-        ESP_LOGE(TAG, "gpio_install_isr_service failed: %s", esp_err_to_name(err));
-        return err;
-    }
-    err = gpio_isr_handler_add(PIN_PAUSE, button_isr, NULL);
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "gpio_isr_handler_add failed: %s", esp_err_to_name(err));
-        return err;
-    }
+    s_btn_down = (gpio_get_level(PIN_PAUSE) == 0);  /* held at boot: not counted as a press */
 
     /* ---- 10 ms timer and the sampling task ---- */
     if (xTaskCreate(sample_task, "inputs", 3072, NULL, 5, &s_task) != pdPASS) {
@@ -219,7 +222,7 @@ esp_err_t inputs_init(void)
     }
 
     s_started = true;
-    ESP_LOGI(TAG, "ready: 3 pots at 100 Hz (8-sample average), pause button on GPIO %d", PIN_PAUSE);
+    ESP_LOGI(TAG, "ready: 3 pots at 100 Hz (8-sample average), pause button on GPIO %d (polled)", PIN_PAUSE);
     return ESP_OK;
 }
 
