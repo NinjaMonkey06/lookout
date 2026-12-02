@@ -77,6 +77,7 @@ static portMUX_TYPE  s_btn_mux = portMUX_INITIALIZER_UNLOCKED;
 static uint8_t s_pause_count;               /* guarded by s_btn_mux (read by the link task) */
 static bool    s_btn_down;                  /* debounced state; only the sampling task uses these two */
 static int     s_btn_run;                   /* readings in a row that disagree with s_btn_down */
+static void button_poll(void);              /* defined below, called by sample_task */
 
 /* =====================================================================
  * Sampling
