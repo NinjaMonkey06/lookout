@@ -144,6 +144,9 @@ public class ControllerLink : MonoBehaviour
 
     void Update()
     {
+        // K switches between the controller and the keyboard at any time (e.g. playing a build without hardware).
+        if (PressedToggle()) UseKeyboard = !UseKeyboard;
+
         if (UseKeyboard)
         {
             UpdateFromKeyboard();
@@ -420,6 +423,7 @@ public class ControllerLink : MonoBehaviour
     static bool Pressed2()   => Pressed(Key.Digit2);
     static bool Pressed3()   => Pressed(Key.Digit3);
     static bool PressedEsc() => Pressed(Key.Escape);
+    static bool PressedToggle() => Pressed(Key.K);
 
 #else
     static bool KeyA() => Input.GetKey(KeyCode.A);  static bool KeyD() => Input.GetKey(KeyCode.D);
@@ -429,6 +433,7 @@ public class ControllerLink : MonoBehaviour
     static bool Pressed2()   => Input.GetKeyDown(KeyCode.Alpha2);
     static bool Pressed3()   => Input.GetKeyDown(KeyCode.Alpha3);
     static bool PressedEsc() => Input.GetKeyDown(KeyCode.Escape);
+    static bool PressedToggle() => Input.GetKeyDown(KeyCode.K);
 #endif
 
     // =====================================================================
